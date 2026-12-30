@@ -13,11 +13,15 @@ class AdaptiveShellScaffold extends StatefulWidget {
     required this.calendarContext,
     required this.financeViewModel,
     required this.tabs,
+    required this.selectedIndex,
+    required this.onDestinationSelected,
   });
 
   final CalendarContextViewModel calendarContext;
   final FinanceViewModel financeViewModel;
   final List<Widget> tabs;
+  final int selectedIndex;
+  final ValueChanged<int> onDestinationSelected;
 
   @override
   State<AdaptiveShellScaffold> createState() => _AdaptiveShellScaffoldState();
@@ -25,7 +29,6 @@ class AdaptiveShellScaffold extends StatefulWidget {
 
 class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
   static const double _wideBreakpoint = 640.0;
-  int _selectedIndex = 0;
 
   Future<void> _openQuickExpenseSheet() async {
     final added = await showModalBottomSheet<bool>(
@@ -65,7 +68,10 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
           children: [
             MonthHeaderBar(calendarContext: widget.calendarContext),
             Expanded(
-              child: IndexedStack(index: _selectedIndex, children: widget.tabs),
+              child: IndexedStack(
+                index: widget.selectedIndex,
+                children: widget.tabs,
+              ),
             ),
           ],
         );
@@ -76,9 +82,8 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
                 ? Row(
                     children: [
                       NavigationRail(
-                        selectedIndex: _selectedIndex,
-                        onDestinationSelected: (index) =>
-                            setState(() => _selectedIndex = index),
+                        selectedIndex: widget.selectedIndex,
+                        onDestinationSelected: widget.onDestinationSelected,
                         labelType: NavigationRailLabelType.all,
                         destinations: const [
                           NavigationRailDestination(
@@ -87,8 +92,13 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
                             label: Text('Gastos'),
                           ),
                           NavigationRailDestination(
-                            icon: Icon(Icons.calendar_today_outlined),
-                            selectedIcon: Icon(Icons.calendar_today),
+                            icon: Icon(Icons.date_range_outlined),
+                            selectedIcon: Icon(Icons.date_range),
+                            label: Text('Calendário'),
+                          ),
+                          NavigationRailDestination(
+                            icon: Icon(Icons.view_agenda_outlined),
+                            selectedIcon: Icon(Icons.view_agenda),
                             label: Text('Agenda'),
                           ),
                           NavigationRailDestination(
@@ -128,9 +138,8 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
                     border: Border(top: BorderSide(color: palette.hairline)),
                   ),
                   child: NavigationBar(
-                    selectedIndex: _selectedIndex,
-                    onDestinationSelected: (index) =>
-                        setState(() => _selectedIndex = index),
+                    selectedIndex: widget.selectedIndex,
+                    onDestinationSelected: widget.onDestinationSelected,
                     destinations: const [
                       NavigationDestination(
                         icon: Icon(Icons.credit_card_outlined),
@@ -138,8 +147,13 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
                         label: 'Gastos',
                       ),
                       NavigationDestination(
-                        icon: Icon(Icons.calendar_today_outlined),
-                        selectedIcon: Icon(Icons.calendar_today),
+                        icon: Icon(Icons.date_range_outlined),
+                        selectedIcon: Icon(Icons.date_range),
+                        label: 'Calendário',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.view_agenda_outlined),
+                        selectedIcon: Icon(Icons.view_agenda),
                         label: 'Agenda',
                       ),
                       NavigationDestination(

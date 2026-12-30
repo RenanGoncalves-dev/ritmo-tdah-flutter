@@ -17,16 +17,16 @@ class CalendarRepository {
        ),
        _instances = [
          CalendarInstance(
-           id: 'estudos-if',
-           name: 'Estudos / IF',
-           isAcademicCalendarEnabled: true,
+           id: 'padrao',
+           name: 'Padrão',
+           isAcademicCalendarEnabled: false,
            region: initialRegion,
            network: initialNetwork,
          ),
          CalendarInstance(
-           id: 'trabalho-pessoal',
-           name: 'Trabalho / Pessoal',
-           isAcademicCalendarEnabled: false,
+           id: 'estudos-if',
+           name: 'Estudos / IF',
+           isAcademicCalendarEnabled: true,
            region: initialRegion,
            network: initialNetwork,
          ),
@@ -35,7 +35,7 @@ class CalendarRepository {
   final BrazilSchoolCalendarService _calendarService;
   final DateTime _today;
   final List<CalendarInstance> _instances;
-  String _activeInstanceId = 'estudos-if';
+  String _activeInstanceId = 'padrao';
   final Map<String, Set<String>> _discountRecessMonthsByInstance = {};
   int _nextInstanceId = 1;
   int _nextEventId = 1;
@@ -182,6 +182,23 @@ class CalendarRepository {
       isAcademicCalendarEnabled: instance.isAcademicCalendarEnabled,
       customEvents: instance.academicEvents,
     );
+  }
+
+  /// Returns independent full-month workday summaries for all 12 months of [year].
+  List<MonthlyWorkdaySummary> summarizeYearByMonth(int year) {
+    return List<MonthlyWorkdaySummary>.unmodifiable([
+      for (var month = 1; month <= 12; month++)
+        summarizeMonth(year: year, month: month, scope: MonthScope.fullMonth),
+    ]);
+  }
+
+  /// Returns the full-month working-day count for ([year], [month]) on the active instance.
+  int workingDaysInMonth(int year, int month) {
+    return summarizeMonth(
+      year: year,
+      month: month,
+      scope: MonthScope.fullMonth,
+    ).workingDaysRaw;
   }
 
   int countWeekdayHolidaysInMonth(int year, int month) {

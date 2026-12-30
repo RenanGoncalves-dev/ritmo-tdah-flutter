@@ -42,6 +42,9 @@ class MonthlyWorkdayCalculation {
 
   /// Unmodifiable set of ISO date keys (`YYYY-MM-DD`) actually subtracted.
   final Set<String> subtractedDateKeys;
+
+  /// Weekend days (Saturday and Sunday) in the evaluated interval.
+  int get weekendDays => calendarDays - totalWeekdays;
 }
 
 /// Computes working days and subtracted academic dates for [instance] in a month.
@@ -200,4 +203,30 @@ int calculateMonthlyWorkingDays({
     rangeStart: rangeStart,
     rangeEnd: rangeEnd,
   ).workingDays;
+}
+
+/// Computes working days independently for each month (`1..12`) in [year].
+///
+/// Always keeps the results separated by month and year without aggregating
+/// into an annual total. Throws an [ArgumentError] if [year] is less than `1`.
+List<MonthlyWorkdayCalculation> calculateInstanceYearByMonth({
+  required int year,
+  required CalendarInstance instance,
+  Iterable<AcademicCalendarEvent> Function(int year, int month)?
+  generatedEventsForMonth,
+}) {
+  if (year < 1) {
+    throw ArgumentError.value(year, 'year', 'Year must be >= 1.');
+  }
+
+  return List<MonthlyWorkdayCalculation>.unmodifiable([
+    for (var month = 1; month <= 12; month++)
+      calculateInstanceMonthlyWorkdays(
+        year: year,
+        month: month,
+        instance: instance,
+        generatedAcademicEvents:
+            generatedEventsForMonth?.call(year, month) ?? const [],
+      ),
+  ]);
 }

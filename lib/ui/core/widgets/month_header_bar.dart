@@ -227,15 +227,26 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                 final isSelected =
                     _pickerYear == widget.calendarContext.viewYear &&
                     month == widget.calendarContext.viewMonth;
+                final workingDays = widget.calendarContext.workingDaysInMonth(
+                  _pickerYear,
+                  month,
+                );
                 final holidayCount = widget.calendarContext
                     .countWeekdayHolidaysInMonth(_pickerYear, month);
+                final showHolidays =
+                    widget.calendarContext.isAcademicCalendarEnabled &&
+                    holidayCount > 0;
+                final utilLabel = workingDays == 1
+                    ? '1 útil'
+                    : '$workingDays úteis';
 
                 return Semantics(
                   button: true,
                   selected: isSelected,
                   excludeSemantics: true,
                   label:
-                      '${BrlFormatter.monthNames[index]} $_pickerYear, $holidayCount ${holidayCount == 1 ? 'feriado' : 'feriados'}',
+                      '${BrlFormatter.monthNames[index]} $_pickerYear, $utilLabel'
+                      '${showHolidays ? ', $holidayCount ${holidayCount == 1 ? 'feriado' : 'feriados'}' : ''}',
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
                     onTap: () {
@@ -265,7 +276,11 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '$holidayCount fer.',
+                            showHolidays
+                                ? '$utilLabel · ${holidayCount}f'
+                                : utilLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,
                               color: palette.mutedText,
@@ -299,7 +314,7 @@ class _RegionNetworkSheetState extends State<_RegionNetworkSheet> {
   final _newInstanceController = TextEditingController();
   final _newEventController = TextEditingController();
   bool _showNewInstanceForm = false;
-  bool _newInstanceAcademic = true;
+  bool _newInstanceAcademic = false;
   bool _showNewEventForm = false;
   late int _selectedEventDay;
 
@@ -330,7 +345,7 @@ class _RegionNetworkSheetState extends State<_RegionNetworkSheet> {
     setState(() {
       _newInstanceController.clear();
       _showNewInstanceForm = false;
-      _newInstanceAcademic = true;
+      _newInstanceAcademic = false;
     });
   }
 
@@ -378,7 +393,7 @@ class _RegionNetworkSheetState extends State<_RegionNetworkSheet> {
                         child: Semantics(
                           header: true,
                           child: const Text(
-                            'Instância e calendário',
+                            'Instância e opções',
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,

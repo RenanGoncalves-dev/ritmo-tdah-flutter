@@ -373,5 +373,66 @@ void main() {
         );
       },
     );
+
+    test(
+      'calculateInstanceYearByMonth returns 12 independent monthly results',
+      () {
+        const plain = CalendarInstance(
+          id: 'padrao',
+          name: 'Padrão',
+          isAcademicCalendarEnabled: false,
+        );
+
+        final year2027 = calculateInstanceYearByMonth(
+          year: 2027,
+          instance: plain,
+        );
+        final year2028 = calculateInstanceYearByMonth(
+          year: 2028,
+          instance: plain,
+        );
+
+        expect(year2027.length, equals(12));
+        expect(year2028.length, equals(12));
+        // Feb 2027 (non-leap): 20 Mon-Fri; Feb 2028 (leap): 21 Mon-Fri.
+        expect(year2027[1].month, equals(2));
+        expect(year2027[1].workingDays, equals(20));
+        expect(year2027[1].weekendDays, equals(8));
+        expect(year2028[1].month, equals(2));
+        expect(year2028[1].workingDays, equals(21));
+        expect(year2028[1].weekendDays, equals(8));
+
+        // Academic enabled per instance subtracts generated events per month.
+        final academic = CalendarInstance(
+          id: 'estudos',
+          name: 'Estudos',
+          isAcademicCalendarEnabled: true,
+        );
+        final academic2027 = calculateInstanceYearByMonth(
+          year: 2027,
+          instance: academic,
+          generatedEventsForMonth: (year, month) => month == 6
+              ? [
+                  AcademicCalendarEvent.singleDay(
+                    id: 'sj',
+                    date: DateTime(year, 6, 24),
+                    name: 'São João',
+                  ),
+                ]
+              : const [],
+        );
+        expect(academic2027[5].subtractedAcademicDays, equals(1));
+        expect(
+          academic2027[5].workingDays,
+          equals(year2027[5].workingDays - 1),
+        );
+        expect(academic2027[0].subtractedAcademicDays, equals(0));
+
+        expect(
+          () => calculateInstanceYearByMonth(year: 0, instance: plain),
+          throwsArgumentError,
+        );
+      },
+    );
   });
 }

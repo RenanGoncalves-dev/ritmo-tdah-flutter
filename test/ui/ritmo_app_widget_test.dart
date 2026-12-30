@@ -1,10 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ritmo/app.dart';
+import 'package:ritmo/ui/features/calendar/views/calendar_tab_view.dart';
 
 void main() {
-  Future<void> pumpRitmo(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(430, 932);
+  Future<void> pumpRitmo(
+    WidgetTester tester, {
+    Size size = const Size(430, 932),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -19,34 +23,85 @@ void main() {
   }
 
   group('RitmoApp end-to-end flows', () {
+    testWidgets('starts in non-academic Padrão mode and keeps Gastos clean', (
+      tester,
+    ) async {
+      await pumpRitmo(tester);
+
+      // Default is Padrão (academic OFF): Dec 29, 30, 31 = 3 working days -> 1260 / 3 = R$ 420,00
+      expect(find.text('Dezembro 2026'), findsOneWidget);
+      expect(find.text('Padrão'), findsOneWidget);
+      expect(find.text('3 dias úteis'), findsOneWidget);
+      expect(find.text('R\$ 420,00'), findsOneWidget);
+      expect(find.textContaining('acadêmico'), findsNothing);
+      expect(find.byKey(const Key('btn_open_calendar_tab')), findsOneWidget);
+    });
+
     testWidgets(
-      'navigates months, shows monthly holidays, and recalculates on toggle',
+      'opens dedicated Calendário tab, switches year/month, and opts into academic calendar',
       (tester) async {
         await pumpRitmo(tester);
 
-        // Default is December 2026 remaining from day 29: 2 working days -> R$ 630,00
-        expect(find.text('Dezembro 2026'), findsOneWidget);
-        expect(find.text('2 dias úteis'), findsOneWidget);
-        expect(find.text('R\$ 630,00'), findsOneWidget);
+        // Tap quiet link in Gastos to navigate straight to Calendário tab
+        await tester.tap(find.byKey(const Key('btn_open_calendar_tab')));
+        await tester.pumpAndSettle();
 
-        // Step forward 6 months to June 2027 (Nordeste IF: 23, 24, 25 Jun -> 19 working days)
-        for (var i = 0; i < 6; i++) {
-          await tester.tap(find.byKey(const Key('btn_next_month')));
-          await tester.pumpAndSettle();
-        }
-        expect(find.text('Junho 2027'), findsOneWidget);
-        expect(find.text('19 dias úteis'), findsOneWidget);
-        expect(find.text('São João'), findsOneWidget);
+        // Check Feb 2027 (non-leap: 20 Mon-Fri) vs Feb 2028 (leap: 21 Mon-Fri)
+        await tester.tap(find.byKey(const Key('calendar_year_2027')));
+        await tester.pumpAndSettle();
+        expect(find.text('20 úteis'), findsWidgets);
 
-        // Scroll to the bridge row and toggle it off -> becomes 20 working days
+        await tester.tap(find.byKey(const Key('calendar_month_tile_2027_2')));
+        await tester.pumpAndSettle();
+        expect(find.text('Fevereiro 2027'), findsWidgets);
+        expect(find.text('20 dias úteis'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('calendar_year_2028')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('calendar_month_tile_2028_2')));
+        await tester.pumpAndSettle();
+        expect(find.text('Fevereiro 2028'), findsWidgets);
+        expect(find.text('21 dias úteis'), findsOneWidget);
+
+        // Go back to June 2027 and optionally turn on academic calendar
+        await tester.tap(find.byKey(const Key('calendar_year_2027')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('calendar_month_tile_2027_6')));
+        await tester.pumpAndSettle();
+        expect(find.text('22 dias úteis'), findsOneWidget);
+
+        final calendarScrollable = find
+            .descendant(
+              of: find.byType(CalendarTabView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+
+        final academicSwitch = find.byKey(
+          const Key('calendar_tab_switch_academic'),
+        );
+        await tester.scrollUntilVisible(
+          academicSwitch,
+          300,
+          scrollable: calendarScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(academicSwitch);
+        await tester.pumpAndSettle();
+
+        // Scroll to the bridge row and toggle it off -> 19 becomes 20 working days
         final bridgeRow = find.byKey(const Key('holiday_row_2027-06-25'));
-        await tester.ensureVisible(bridgeRow);
+        await tester.scrollUntilVisible(
+          bridgeRow,
+          300,
+          scrollable: calendarScrollable,
+        );
         await tester.pumpAndSettle();
         await tester.tap(bridgeRow);
         await tester.pumpAndSettle();
 
-        // Scroll back to the top so lazy ListView builds the hero header again.
-        await tester.drag(find.byType(ListView), const Offset(0, 600));
+        // Return to Gastos tab and verify recalculation reflected there
+        await tester.tap(find.text('Gastos'));
         await tester.pumpAndSettle();
 
         expect(find.text('20 dias úteis'), findsOneWidget);
@@ -59,7 +114,7 @@ void main() {
       (tester) async {
         await pumpRitmo(tester);
 
-        expect(find.text('R\$ 630,00'), findsOneWidget);
+        expect(find.text('R\$ 420,00'), findsOneWidget);
 
         // Click 1: open quick expense sheet
         await tester.tap(find.byKey(const Key('fab_quick_expense')));
@@ -69,15 +124,15 @@ void main() {
         await tester.tap(find.byKey(const Key('preset_0')));
         await tester.pumpAndSettle();
 
-        // Balance drops 1260 - 15 = 1245 -> 1245 / 2 = R$ 622,50
-        expect(find.text('R\$ 622,50'), findsOneWidget);
+        // Balance drops 1260 - 15 = 1245 -> 1245 / 3 = R$ 415,00
+        expect(find.text('R\$ 415,00'), findsOneWidget);
         expect(find.text('Desfazer'), findsWidgets);
 
         // Undo restores exact balance and daily quota
         await tester.tap(find.text('Desfazer').first);
         await tester.pumpAndSettle();
 
-        expect(find.text('R\$ 630,00'), findsOneWidget);
+        expect(find.text('R\$ 420,00'), findsOneWidget);
       },
     );
 
@@ -91,16 +146,13 @@ void main() {
 
         expect(find.text('Consulta odontológica'), findsNothing);
 
-        // First sync imports events
         await tester.tap(find.byKey(const Key('btn_sync_calendar')));
         await tester.pumpAndSettle();
-
         expect(find.text('Consulta odontológica'), findsOneWidget);
 
-        // Second sync stays idempotent (still 1 item)
+        // Second sync stays idempotent
         await tester.tap(find.byKey(const Key('btn_sync_calendar')));
         await tester.pumpAndSettle();
-
         expect(find.text('Consulta odontológica'), findsOneWidget);
 
         // Promote block to alarm in 1 tap
@@ -109,10 +161,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Navigate to Alarmes tab and confirm it is present
         await tester.tap(find.text('Alarmes'));
         await tester.pumpAndSettle();
-
         expect(find.text('Consulta odontológica'), findsOneWidget);
       },
     );
@@ -124,6 +174,12 @@ void main() {
 
         await tester.tap(find.text('Alarmes'));
         await tester.pumpAndSettle();
+
+        // Default non-academic subtitle
+        expect(
+          find.textContaining('Calendário acadêmico desativado'),
+          findsOneWidget,
+        );
 
         await tester.tap(find.byKey(const Key('btn_open_alarm_dialog')));
         await tester.pumpAndSettle();
@@ -138,79 +194,56 @@ void main() {
         expect(find.text('Enviar relatório'), findsOneWidget);
         expect(find.textContaining('15 min antes'), findsWidgets);
 
-        // Toggle global holiday pause switch
-        final sw = find.byKey(const Key('switch_pause_holidays'));
-        await tester.tap(sw);
+        await tester.tap(find.byKey(const Key('switch_pause_holidays')));
         await tester.pumpAndSettle();
-
         expect(find.text('Alarmes ativos tocam todos os dias'), findsOneWidget);
       },
     );
 
-    testWidgets(
-      'toggles academic calendar per instance and recalculates working days',
-      (tester) async {
-        await pumpRitmo(tester);
+    testWidgets('renders all 4 tabs cleanly at 360x800 compact phone width', (
+      tester,
+    ) async {
+      await pumpRitmo(tester, size: const Size(360, 800));
+      expect(tester.takeException(), isNull);
 
-        // Estudos / IF starts with academic calendar enabled (Dec 29-30 = 2 working days -> R$ 630,00)
-        expect(find.text('2 dias úteis'), findsOneWidget);
-        expect(find.text('R\$ 630,00'), findsOneWidget);
+      for (final tabLabel in ['Calendário', 'Agenda', 'Alarmes', 'Gastos']) {
+        await tester.tap(find.text(tabLabel));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+    });
 
-        // Open instance/calendar sheet and turn off academic calendar for Estudos / IF
-        await tester.tap(find.byKey(const Key('btn_open_region_dialog')));
-        await tester.pumpAndSettle();
+    testWidgets('isolates academic toggle per instance in header sheet', (
+      tester,
+    ) async {
+      await pumpRitmo(tester);
 
-        await tester.tap(
-          find.byKey(const Key('switch_academic_calendar_enabled')),
-        );
-        await tester.pumpAndSettle();
+      // Default Padrão is disabled (3 working days, R$ 420,00)
+      expect(find.text('3 dias úteis'), findsOneWidget);
+      expect(find.text('R\$ 420,00'), findsOneWidget);
 
-        await tester.tap(find.text('Fechar'));
-        await tester.pumpAndSettle();
+      // Switch to optional Estudos / IF instance via top header sheet
+      await tester.tap(find.byKey(const Key('btn_open_region_dialog')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('instance_chip_estudos-if')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fechar'));
+      await tester.pumpAndSettle();
 
-        // Dec 29, 30, 31 are Tue/Wed/Thu -> 3 working days -> 1260 / 3 = R$ 420,00
-        expect(find.text('3 dias úteis'), findsOneWidget);
-        expect(find.text('R\$ 420,00'), findsOneWidget);
-        expect(
-          find.textContaining('Calendário acadêmico desativado'),
-          findsOneWidget,
-        );
+      // Estudos / IF has academic enabled -> Dec 29-30 = 2 working days -> R$ 630,00
+      expect(find.text('2 dias úteis'), findsOneWidget);
+      expect(find.text('R\$ 630,00'), findsOneWidget);
 
-        // Inline reactivation button restores Estudos / IF academic calendar
-        final enableBtn = find.byKey(const Key('btn_enable_academic_inline'));
-        await tester.ensureVisible(enableBtn);
-        await tester.pumpAndSettle();
-        await tester.tap(enableBtn);
-        await tester.pumpAndSettle();
+      // Switch back to Padrão -> preserves disabled state (3 days)
+      await tester.tap(find.byKey(const Key('btn_open_region_dialog')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('instance_chip_padrao')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fechar'));
+      await tester.pumpAndSettle();
 
-        await tester.drag(find.byType(ListView), const Offset(0, 600));
-        await tester.pumpAndSettle();
-        expect(find.text('2 dias úteis'), findsOneWidget);
-
-        // Switching to Trabalho / Pessoal instance (academic calendar disabled by default)
-        await tester.tap(find.byKey(const Key('btn_open_region_dialog')));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const Key('instance_chip_trabalho-pessoal')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Fechar'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('3 dias úteis'), findsOneWidget);
-        expect(find.text('R\$ 420,00'), findsOneWidget);
-
-        // Switching back to Estudos / IF preserves its enabled state
-        await tester.tap(find.byKey(const Key('btn_open_region_dialog')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('instance_chip_estudos-if')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Fechar'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('2 dias úteis'), findsOneWidget);
-        expect(find.text('R\$ 630,00'), findsOneWidget);
-      },
-    );
+      expect(find.text('3 dias úteis'), findsOneWidget);
+      expect(find.text('R\$ 420,00'), findsOneWidget);
+    });
   });
 }

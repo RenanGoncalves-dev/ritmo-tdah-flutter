@@ -13,6 +13,7 @@ import 'ui/core/theme/ritmo_theme.dart';
 import 'ui/core/widgets/adaptive_shell_scaffold.dart';
 import 'ui/features/alarms/view_models/alarms_view_model.dart';
 import 'ui/features/alarms/views/alarms_tab_view.dart';
+import 'ui/features/calendar/views/calendar_tab_view.dart';
 import 'ui/features/finance/view_models/finance_view_model.dart';
 import 'ui/features/finance/views/finance_tab_view.dart';
 import 'ui/features/schedule/view_models/schedule_view_model.dart';
@@ -38,6 +39,7 @@ class _RitmoAppState extends State<RitmoApp> {
   late final FinanceViewModel _financeViewModel;
   late final ScheduleViewModel _scheduleViewModel;
   late final AlarmsViewModel _alarmsViewModel;
+  int _selectedTabIndex = 0;
 
   @override
   void initState() {
@@ -109,11 +111,16 @@ class _RitmoAppState extends State<RitmoApp> {
       home: AdaptiveShellScaffold(
         calendarContext: _calendarContext,
         financeViewModel: _financeViewModel,
+        selectedIndex: _selectedTabIndex,
+        onDestinationSelected: (index) =>
+            setState(() => _selectedTabIndex = index),
         tabs: [
           FinanceTabView(
             viewModel: _financeViewModel,
             calendarContext: _calendarContext,
+            onOpenCalendarTab: () => setState(() => _selectedTabIndex = 1),
           ),
+          CalendarTabView(calendarContext: _calendarContext),
           ScheduleTabView(
             viewModel: _scheduleViewModel,
             alarmsViewModel: _alarmsViewModel,

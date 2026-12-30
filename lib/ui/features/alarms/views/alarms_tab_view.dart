@@ -40,9 +40,11 @@ class AlarmsTabView extends StatelessWidget {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
                 ),
                 subtitle: Text(
-                  viewModel.globalPauseOnHolidays
-                      ? '${viewModel.selectedMonthName} tem $holidayLabel em dias úteis'
-                      : 'Alarmes ativos tocam todos os dias',
+                  !viewModel.globalPauseOnHolidays
+                      ? 'Alarmes ativos tocam todos os dias'
+                      : !viewModel.isAcademicCalendarEnabled
+                      ? 'Calendário acadêmico desativado — alarmes seguem dias normais'
+                      : '${viewModel.selectedMonthName} tem $holidayLabel em dias úteis',
                   style: TextStyle(fontSize: 12, color: palette.mutedText),
                 ),
               ),
@@ -125,7 +127,8 @@ class AlarmsTabView extends StatelessWidget {
                               if (alarm.preAlertMinutes > 0)
                                 '${alarm.preAlertMinutes} min antes',
                               if (alarm.pauseOnHolidays &&
-                                  viewModel.globalPauseOnHolidays)
+                                  viewModel.globalPauseOnHolidays &&
+                                  viewModel.isAcademicCalendarEnabled)
                                 'Dias úteis'
                               else
                                 'Todos os dias',

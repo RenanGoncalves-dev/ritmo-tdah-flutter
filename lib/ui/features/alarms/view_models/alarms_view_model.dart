@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/repositories/alarm_repository.dart';
+import '../../../../domain/models/calendar_holiday.dart';
 import '../../../../domain/models/important_alarm.dart';
 import '../../../../domain/models/time_block.dart';
 import '../../../core/state/calendar_context_view_model.dart';
@@ -18,9 +19,13 @@ class AlarmsViewModel extends ChangeNotifier {
 
   List<ImportantAlarm> get alarms => _alarmRepository.alarms;
   bool get globalPauseOnHolidays => _alarmRepository.globalPauseOnHolidays;
+  bool get isAcademicCalendarEnabled =>
+      _calendarContext.isAcademicCalendarEnabled;
 
   int get activeHolidaysInSelectedMonth {
-    final summary = _calendarContext.summarizeSelectedMonth();
+    final summary = _calendarContext.summarizeSelectedMonth(
+      scope: MonthScope.fullMonth,
+    );
     return summary.activeHolidayWeekdays;
   }
 

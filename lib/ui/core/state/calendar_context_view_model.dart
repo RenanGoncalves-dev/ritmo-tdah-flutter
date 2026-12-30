@@ -40,7 +40,7 @@ class CalendarContextViewModel extends ChangeNotifier {
 
   String get regionNetworkLabel => isAcademicCalendarEnabled
       ? '${region.label} · ${network.shortCode}'
-      : '${activeInstance.name} · Padrão';
+      : activeInstance.name;
 
   bool canStep(int deltaMonths) {
     final target = DateTime(_viewYear, _viewMonth + deltaMonths, 1);
@@ -134,6 +134,12 @@ class CalendarContextViewModel extends ChangeNotifier {
       scope: scope,
     );
   }
+
+  List<MonthlyWorkdaySummary> summarizeYearByMonth(int year) =>
+      _calendarRepository.summarizeYearByMonth(year);
+
+  int workingDaysInMonth(int year, int month) =>
+      _calendarRepository.workingDaysInMonth(year, month);
 
   int countWeekdayHolidaysInMonth(int year, int month) =>
       _calendarRepository.countWeekdayHolidaysInMonth(year, month);

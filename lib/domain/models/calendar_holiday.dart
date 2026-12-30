@@ -85,6 +85,9 @@ class MonthlyWorkdaySummary {
   /// Dias corridos considerados no escopo (`startDay..lastDay`), mínimo 1.
   int get calendarDays => math.max(1, lastDay - startDay + 1);
 
+  /// Sábados e domingos dentro do intervalo avaliado.
+  int get weekendDays => calendarDays - totalWeekdays;
+
   CalendarHoliday? holidayOn(DateTime date) {
     final key = dateToIsoKey(date);
     for (final holiday in holidays) {

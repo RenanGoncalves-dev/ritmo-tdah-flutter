@@ -76,8 +76,14 @@ void main() {
         pauseOnHolidays: false,
       );
 
-      // 2027-06-24 is São João in Nordeste
+      // Default Padrão instance has academic calendar disabled -> routine alarm fires normally
       final saoJoao = DateTime(2027, 6, 24);
+      expect(calendarRepo.isAcademicCalendarEnabled, isFalse);
+      expect(alarmRepo.shouldFireOn(routine, saoJoao), isTrue);
+      expect(alarmRepo.shouldFireOn(critical, saoJoao), isTrue);
+
+      // Once user opts into academic calendar, routine alarm pauses on São João
+      calendarRepo.setAcademicCalendarEnabled(true);
       expect(alarmRepo.shouldFireOn(routine, saoJoao), isFalse);
       expect(alarmRepo.shouldFireOn(critical, saoJoao), isTrue);
 
