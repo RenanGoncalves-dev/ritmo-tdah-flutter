@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../data/repositories/calendar_repository.dart';
+import '../../../domain/models/academic_calendar.dart';
 import '../../../domain/models/brazil_region.dart';
 import '../../../domain/models/calendar_holiday.dart';
 import '../formatters/brl_formatter.dart';
 
-/// Estado compartilhado de mês selecionado, região do Brasil e rede escolar.
+/// Shared state for the selected month, active calendar instance, and presets.
 class CalendarContextViewModel extends ChangeNotifier {
   CalendarContextViewModel({
     required CalendarRepository calendarRepository,
@@ -26,13 +27,20 @@ class CalendarContextViewModel extends ChangeNotifier {
   int get minYear => _minYear;
   int get maxYear => _maxYear;
   DateTime get today => _calendarRepository.today;
+  List<CalendarInstance> get instances => _calendarRepository.instances;
+  CalendarInstance get activeInstance => _calendarRepository.activeInstance;
+  bool get isAcademicCalendarEnabled =>
+      _calendarRepository.isAcademicCalendarEnabled;
   BrazilRegion get region => _calendarRepository.region;
   SchoolNetwork get network => _calendarRepository.network;
   bool get isCurrentMonth =>
       _calendarRepository.isCurrentMonth(_viewYear, _viewMonth);
 
   String get monthYearLabel => BrlFormatter.monthYear(_viewYear, _viewMonth);
-  String get regionNetworkLabel => '${region.label} · ${network.shortCode}';
+
+  String get regionNetworkLabel => isAcademicCalendarEnabled
+      ? '${region.label} · ${network.shortCode}'
+      : '${activeInstance.name} · Padrão';
 
   bool canStep(int deltaMonths) {
     final target = DateTime(_viewYear, _viewMonth + deltaMonths, 1);
@@ -54,6 +62,29 @@ class CalendarContextViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void selectInstance(String instanceId) {
+    if (_calendarRepository.activeInstance.id == instanceId) return;
+    _calendarRepository.selectInstance(instanceId);
+    notifyListeners();
+  }
+
+  void createInstance({
+    required String name,
+    required bool isAcademicCalendarEnabled,
+  }) {
+    _calendarRepository.createInstance(
+      name: name,
+      isAcademicCalendarEnabled: isAcademicCalendarEnabled,
+    );
+    notifyListeners();
+  }
+
+  void setAcademicCalendarEnabled(bool enabled) {
+    if (_calendarRepository.isAcademicCalendarEnabled == enabled) return;
+    _calendarRepository.setAcademicCalendarEnabled(enabled);
+    notifyListeners();
+  }
+
   void setRegion(BrazilRegion region) {
     if (_calendarRepository.region == region) return;
     _calendarRepository.setRegion(region);
@@ -68,6 +99,24 @@ class CalendarContextViewModel extends ChangeNotifier {
 
   void toggleHoliday(String isoKey) {
     _calendarRepository.toggleHoliday(isoKey);
+    notifyListeners();
+  }
+
+  void addCustomAcademicEvent({
+    required String name,
+    required DateTime startDate,
+    DateTime? endDate,
+  }) {
+    _calendarRepository.addCustomAcademicEvent(
+      name: name,
+      startDate: startDate,
+      endDate: endDate,
+    );
+    notifyListeners();
+  }
+
+  void removeCustomAcademicEvent(String eventId) {
+    _calendarRepository.removeCustomAcademicEvent(eventId);
     notifyListeners();
   }
 

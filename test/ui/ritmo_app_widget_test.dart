@@ -146,5 +146,71 @@ void main() {
         expect(find.text('Alarmes ativos tocam todos os dias'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'toggles academic calendar per instance and recalculates working days',
+      (tester) async {
+        await pumpRitmo(tester);
+
+        // Estudos / IF starts with academic calendar enabled (Dec 29-30 = 2 working days -> R$ 630,00)
+        expect(find.text('2 dias úteis'), findsOneWidget);
+        expect(find.text('R\$ 630,00'), findsOneWidget);
+
+        // Open instance/calendar sheet and turn off academic calendar for Estudos / IF
+        await tester.tap(find.byKey(const Key('btn_open_region_dialog')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const Key('switch_academic_calendar_enabled')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Fechar'));
+        await tester.pumpAndSettle();
+
+        // Dec 29, 30, 31 are Tue/Wed/Thu -> 3 working days -> 1260 / 3 = R$ 420,00
+        expect(find.text('3 dias úteis'), findsOneWidget);
+        expect(find.text('R\$ 420,00'), findsOneWidget);
+        expect(
+          find.textContaining('Calendário acadêmico desativado'),
+          findsOneWidget,
+        );
+
+        // Inline reactivation button restores Estudos / IF academic calendar
+        final enableBtn = find.byKey(const Key('btn_enable_academic_inline'));
+        await tester.ensureVisible(enableBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(enableBtn);
+        await tester.pumpAndSettle();
+
+        await tester.drag(find.byType(ListView), const Offset(0, 600));
+        await tester.pumpAndSettle();
+        expect(find.text('2 dias úteis'), findsOneWidget);
+
+        // Switching to Trabalho / Pessoal instance (academic calendar disabled by default)
+        await tester.tap(find.byKey(const Key('btn_open_region_dialog')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('instance_chip_trabalho-pessoal')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Fechar'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('3 dias úteis'), findsOneWidget);
+        expect(find.text('R\$ 420,00'), findsOneWidget);
+
+        // Switching back to Estudos / IF preserves its enabled state
+        await tester.tap(find.byKey(const Key('btn_open_region_dialog')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('instance_chip_estudos-if')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Fechar'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('2 dias úteis'), findsOneWidget);
+        expect(find.text('R\$ 630,00'), findsOneWidget);
+      },
+    );
   });
 }

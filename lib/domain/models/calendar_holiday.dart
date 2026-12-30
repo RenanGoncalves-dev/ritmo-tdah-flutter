@@ -59,6 +59,7 @@ class MonthlyWorkdaySummary {
     required this.recessDaysDiscounted,
     required this.workingDaysRaw,
     required this.recessKeys,
+    this.isAcademicCalendarEnabled = true,
   });
 
   final int year;
@@ -74,6 +75,9 @@ class MonthlyWorkdaySummary {
   final int recessDaysDiscounted;
   final int workingDaysRaw;
   final Set<String> recessKeys;
+
+  /// Whether the academic calendar was enabled when computing this summary.
+  final bool isAcademicCalendarEnabled;
 
   /// Garante mínimo de 1 dia para impedir divisão por zero no fim do mês.
   int get effectiveWorkingDays => math.max(1, workingDaysRaw);

@@ -1,5 +1,7 @@
+import '../../domain/models/academic_calendar.dart';
 import '../../domain/models/brazil_region.dart';
 import '../../domain/models/calendar_holiday.dart';
+import '../../domain/utils/monthly_workday_calculator.dart';
 
 class _RegionalRule {
   const _RegionalRule(this.month, this.day, this.name, this.category);
@@ -290,7 +292,10 @@ class BrazilSchoolCalendarService {
     return sorted;
   }
 
-  /// Calcula dias úteis, feriados ativos e recessos apenas do mês solicitado.
+  /// Computes working days, active holidays, and recesses for a single month.
+  ///
+  /// When [isAcademicCalendarEnabled] is `false`, returns pure weekday counts
+  /// without subtracting national, regional, school, or [customEvents].
   MonthlyWorkdaySummary summarizeMonth({
     required int year,
     required int month,
@@ -299,52 +304,129 @@ class BrazilSchoolCalendarService {
     required SchoolNetwork network,
     Set<String> excludedHolidayKeys = const {},
     bool discountSchoolRecess = false,
+    bool isAcademicCalendarEnabled = true,
+    List<AcademicCalendarEvent> customEvents = const [],
   }) {
     final lastDay = DateTime(year, month + 1, 0).day;
     final clampedStart = startDay.clamp(1, lastDay);
-    final holidays = getMonthHolidays(
+    final rangeStart = DateTime.utc(year, month, clampedStart);
+    final rangeEnd = DateTime.utc(year, month, lastDay);
+
+    if (!isAcademicCalendarEnabled) {
+      final plainInstance = CalendarInstance(
+        id: 'snapshot',
+        name: 'Snapshot',
+        isAcademicCalendarEnabled: false,
+        region: region,
+        network: network,
+      );
+      final calc = calculateInstanceMonthlyWorkdays(
+        year: year,
+        month: month,
+        instance: plainInstance,
+        rangeStart: rangeStart,
+        rangeEnd: rangeEnd,
+      );
+      return MonthlyWorkdaySummary(
+        year: year,
+        month: month,
+        startDay: clampedStart,
+        lastDay: lastDay,
+        holidays: const [],
+        excludedHolidayKeys: Set<String>.unmodifiable(excludedHolidayKeys),
+        totalWeekdays: calc.totalWeekdays,
+        activeHolidayWeekdays: 0,
+        availableRecessDays: 0,
+        discountRecess: false,
+        recessDaysDiscounted: 0,
+        workingDaysRaw: calc.workingDays,
+        recessKeys: const {},
+        isAcademicCalendarEnabled: false,
+      );
+    }
+
+    final generatedHolidays = getMonthHolidays(
       year: year,
       month: month,
       region: region,
       network: network,
     );
-    final holidayByKey = {for (final h in holidays) h.isoKey: h};
+    final mergedByKey = <String, CalendarHoliday>{
+      for (final h in generatedHolidays) h.isoKey: h,
+    };
 
-    var totalWeekdays = 0;
-    var activeHolidayWeekdays = 0;
-    var availableRecessDays = 0;
-    var recessDaysDiscounted = 0;
-    var workingDaysRaw = 0;
+    final monthStart = DateTime.utc(year, month, 1);
+    final monthEnd = DateTime.utc(year, month, lastDay);
+    for (final event in customEvents) {
+      if (!event.isNonWorkingDay) continue;
+      if (event.endDate.isBefore(monthStart) ||
+          event.startDate.isAfter(monthEnd)) {
+        continue;
+      }
+      final eventStart = event.startDate.isBefore(monthStart)
+          ? monthStart
+          : event.startDate;
+      final eventEnd = event.endDate.isAfter(monthEnd)
+          ? monthEnd
+          : event.endDate;
+      for (
+        var cursor = eventStart;
+        !cursor.isAfter(eventEnd);
+        cursor = cursor.add(const Duration(days: 1))
+      ) {
+        final key = dateToIsoKey(cursor);
+        mergedByKey.putIfAbsent(
+          key,
+          () => CalendarHoliday(
+            date: DateTime(cursor.year, cursor.month, cursor.day),
+            name: event.name,
+            category: event.category,
+          ),
+        );
+      }
+    }
+
+    final holidays = mergedByKey.values.toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    final generatedEvents = generatedHolidays.map(
+      AcademicCalendarEvent.fromHoliday,
+    );
+
+    final snapshot = CalendarInstance(
+      id: 'snapshot',
+      name: 'Snapshot',
+      isAcademicCalendarEnabled: true,
+      region: region,
+      network: network,
+      academicEvents: customEvents,
+      excludedHolidayKeys: excludedHolidayKeys,
+      discountSchoolRecess: discountSchoolRecess,
+    );
+    final baseCalc = calculateInstanceMonthlyWorkdays(
+      year: year,
+      month: month,
+      instance: snapshot,
+      generatedAcademicEvents: generatedEvents,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+    );
+
     final recessKeys = <String>{};
-
     for (var day = clampedStart; day <= lastDay; day++) {
-      final date = DateTime(year, month, day);
+      final date = DateTime.utc(year, month, day);
       final isWeekend =
           date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
       if (isWeekend) continue;
-
-      totalWeekdays++;
       final key = dateToIsoKey(date);
-      final holiday = holidayByKey[key];
-      final holidayActive =
-          holiday != null && !excludedHolidayKeys.contains(key);
-
-      if (holidayActive) {
-        activeHolidayWeekdays++;
-        continue;
-      }
-
+      if (baseCalc.subtractedDateKeys.contains(key)) continue;
       if (isSchoolRecessDay(date, network)) {
-        availableRecessDays++;
         recessKeys.add(key);
-        if (discountSchoolRecess) {
-          recessDaysDiscounted++;
-          continue;
-        }
       }
-
-      workingDaysRaw++;
     }
+
+    final availableRecessDays = recessKeys.length;
+    final recessDaysDiscounted = discountSchoolRecess ? availableRecessDays : 0;
+    final workingDaysRaw = baseCalc.workingDays - recessDaysDiscounted;
 
     return MonthlyWorkdaySummary(
       year: year,
@@ -353,13 +435,14 @@ class BrazilSchoolCalendarService {
       lastDay: lastDay,
       holidays: holidays,
       excludedHolidayKeys: Set<String>.unmodifiable(excludedHolidayKeys),
-      totalWeekdays: totalWeekdays,
-      activeHolidayWeekdays: activeHolidayWeekdays,
+      totalWeekdays: baseCalc.totalWeekdays,
+      activeHolidayWeekdays: baseCalc.subtractedAcademicDays,
       availableRecessDays: availableRecessDays,
       discountRecess: discountSchoolRecess,
       recessDaysDiscounted: recessDaysDiscounted,
       workingDaysRaw: workingDaysRaw,
       recessKeys: Set<String>.unmodifiable(recessKeys),
+      isAcademicCalendarEnabled: true,
     );
   }
 }

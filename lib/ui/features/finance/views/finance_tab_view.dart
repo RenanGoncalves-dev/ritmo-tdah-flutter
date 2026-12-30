@@ -240,7 +240,9 @@ class FinanceTabView extends StatelessWidget {
                     container: true,
                     liveRegion: true,
                     child: Text(
-                      summary.activeHolidayWeekdays > 0
+                      !summary.isAcademicCalendarEnabled
+                          ? '${summary.workingDaysRaw} úteis · sem feriados'
+                          : summary.activeHolidayWeekdays > 0
                           ? '${summary.workingDaysRaw} úteis · ${summary.activeHolidayWeekdays} ${summary.activeHolidayWeekdays == 1 ? 'feriado' : 'feriados'}'
                           : '${summary.workingDaysRaw} úteis',
                       textAlign: TextAlign.right,
@@ -260,63 +262,98 @@ class FinanceTabView extends StatelessWidget {
               today: viewModel.today,
               onToggleHoliday: calendarContext.toggleHoliday,
             ),
-            if (summary.availableRecessDays > 0) ...[
-              const SizedBox(height: 10),
-              SwitchListTile(
-                key: const Key('switch_discount_recess'),
-                contentPadding: EdgeInsets.zero,
-                value: summary.discountRecess,
-                onChanged: (_) => calendarContext.toggleDiscountRecess(),
-                title: const Text(
-                  'Descontar recesso escolar',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            if (!summary.isAcademicCalendarEnabled) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                subtitle: Text(
-                  'Tira ${summary.availableRecessDays} ${summary.availableRecessDays == 1 ? 'dia útil' : 'dias úteis'} de recesso (${calendarContext.network.shortCode})',
-                  style: TextStyle(fontSize: 12, color: palette.mutedText),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Calendário acadêmico desativado nesta instância (contando dias úteis de seg a sex).',
+                      style: TextStyle(fontSize: 12, color: palette.mutedText),
+                    ),
+                    const SizedBox(height: 4),
+                    TextButton(
+                      key: const Key('btn_enable_academic_inline'),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        padding: EdgeInsets.zero,
+                      ),
+                      onPressed: () =>
+                          calendarContext.setAcademicCalendarEnabled(true),
+                      child: const Text(
+                        'Ativar calendário acadêmico',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    'Feriados e pontes neste mês',
-                    maxLines: 2,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: palette.mutedText,
-                    ),
+            ] else ...[
+              if (summary.availableRecessDays > 0) ...[
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  key: const Key('switch_discount_recess'),
+                  contentPadding: EdgeInsets.zero,
+                  value: summary.discountRecess,
+                  onChanged: (_) => calendarContext.toggleDiscountRecess(),
+                  title: const Text(
+                    'Descontar recesso escolar',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'toque para ajustar',
-                  style: TextStyle(fontSize: 12, color: palette.mutedText),
+                  subtitle: Text(
+                    'Tira ${summary.availableRecessDays} ${summary.availableRecessDays == 1 ? 'dia útil' : 'dias úteis'} de recesso (${calendarContext.network.shortCode})',
+                    style: TextStyle(fontSize: 12, color: palette.mutedText),
+                  ),
                 ),
               ],
-            ),
-            const SizedBox(height: 6),
-            if (summary.holidays.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                child: Text(
-                  'Nenhum feriado nacional ou regional previsto em $monthLower.',
-                  style: TextStyle(fontSize: 12, color: palette.mutedText),
-                ),
-              )
-            else
-              for (final holiday in summary.holidays)
-                _HolidayRow(
-                  holiday: holiday,
-                  excluded: summary.excludedHolidayKeys.contains(
-                    holiday.isoKey,
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Feriados e pontes neste mês',
+                      maxLines: 2,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: palette.mutedText,
+                      ),
+                    ),
                   ),
-                  onToggle: () => calendarContext.toggleHoliday(holiday.isoKey),
-                ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'toque para ajustar',
+                    style: TextStyle(fontSize: 12, color: palette.mutedText),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (summary.holidays.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Text(
+                    'Nenhum feriado nacional ou regional previsto em $monthLower.',
+                    style: TextStyle(fontSize: 12, color: palette.mutedText),
+                  ),
+                )
+              else
+                for (final holiday in summary.holidays)
+                  _HolidayRow(
+                    holiday: holiday,
+                    excluded: summary.excludedHolidayKeys.contains(
+                      holiday.isoKey,
+                    ),
+                    onToggle: () =>
+                        calendarContext.toggleHoliday(holiday.isoKey),
+                  ),
+            ],
 
             const SizedBox(height: 22),
             Divider(color: palette.hairline),

@@ -1,8 +1,9 @@
+import '../../domain/models/academic_calendar.dart';
 import '../../domain/models/brazil_region.dart';
 import '../../domain/models/calendar_holiday.dart';
 import '../services/brazil_school_calendar_service.dart';
 
-/// Fonte única de verdade para região, rede escolar e ajustes manuais de feriados.
+/// Source of truth for calendar instances, region, network, and manual overrides.
 class CalendarRepository {
   CalendarRepository({
     required this._calendarService,
@@ -14,42 +15,146 @@ class CalendarRepository {
          (today ?? DateTime.now()).month,
          (today ?? DateTime.now()).day,
        ),
-       _region = initialRegion,
-       _network = initialNetwork;
+       _instances = [
+         CalendarInstance(
+           id: 'estudos-if',
+           name: 'Estudos / IF',
+           isAcademicCalendarEnabled: true,
+           region: initialRegion,
+           network: initialNetwork,
+         ),
+         CalendarInstance(
+           id: 'trabalho-pessoal',
+           name: 'Trabalho / Pessoal',
+           isAcademicCalendarEnabled: false,
+           region: initialRegion,
+           network: initialNetwork,
+         ),
+       ];
 
   final BrazilSchoolCalendarService _calendarService;
   final DateTime _today;
-  BrazilRegion _region;
-  SchoolNetwork _network;
-  final Set<String> _excludedHolidayKeys = <String>{};
-  final Set<String> _discountRecessMonths = <String>{};
+  final List<CalendarInstance> _instances;
+  String _activeInstanceId = 'estudos-if';
+  final Map<String, Set<String>> _discountRecessMonthsByInstance = {};
+  int _nextInstanceId = 1;
+  int _nextEventId = 1;
 
   DateTime get today => _today;
-  BrazilRegion get region => _region;
-  SchoolNetwork get network => _network;
-  Set<String> get excludedHolidayKeys => Set.unmodifiable(_excludedHolidayKeys);
+  List<CalendarInstance> get instances => List.unmodifiable(_instances);
 
-  void setRegion(BrazilRegion region) {
-    _region = region;
+  CalendarInstance get activeInstance => _instances.firstWhere(
+    (instance) => instance.id == _activeInstanceId,
+    orElse: () => _instances.first,
+  );
+
+  bool get isAcademicCalendarEnabled =>
+      activeInstance.isAcademicCalendarEnabled;
+
+  BrazilRegion get region => activeInstance.region ?? BrazilRegion.nordeste;
+  SchoolNetwork get network => activeInstance.network ?? SchoolNetwork.federal;
+
+  Set<String> get excludedHolidayKeys =>
+      Set.unmodifiable(activeInstance.excludedHolidayKeys);
+
+  void _updateActive(CalendarInstance Function(CalendarInstance current) fn) {
+    final index = _instances.indexWhere((i) => i.id == _activeInstanceId);
+    if (index == -1) return;
+    _instances[index] = fn(_instances[index]);
   }
 
-  void setNetwork(SchoolNetwork network) {
-    _network = network;
-  }
-
-  void toggleHoliday(String isoKey) {
-    if (!_excludedHolidayKeys.add(isoKey)) {
-      _excludedHolidayKeys.remove(isoKey);
+  void selectInstance(String instanceId) {
+    if (_instances.any((i) => i.id == instanceId)) {
+      _activeInstanceId = instanceId;
     }
   }
 
-  bool isDiscountingRecess(int year, int month) =>
-      _discountRecessMonths.contains('$year-$month');
+  CalendarInstance createInstance({
+    required String name,
+    required bool isAcademicCalendarEnabled,
+  }) {
+    final cleanName = name.trim().isEmpty
+        ? 'Instância ${_nextInstanceId + 1}'
+        : name.trim();
+    final created = CalendarInstance(
+      id: 'inst-${_nextInstanceId++}',
+      name: cleanName,
+      isAcademicCalendarEnabled: isAcademicCalendarEnabled,
+      region: region,
+      network: network,
+    );
+    _instances.add(created);
+    _activeInstanceId = created.id;
+    return created;
+  }
+
+  void setAcademicCalendarEnabled(bool enabled) {
+    _updateActive(
+      (current) => current.copyWith(isAcademicCalendarEnabled: enabled),
+    );
+  }
+
+  void setRegion(BrazilRegion region) {
+    _updateActive((current) => current.copyWith(region: region));
+  }
+
+  void setNetwork(SchoolNetwork network) {
+    _updateActive((current) => current.copyWith(network: network));
+  }
+
+  void toggleHoliday(String isoKey) {
+    _updateActive((current) {
+      final next = Set<String>.from(current.excludedHolidayKeys);
+      if (!next.add(isoKey)) {
+        next.remove(isoKey);
+      }
+      return current.copyWith(excludedHolidayKeys: next);
+    });
+  }
+
+  AcademicCalendarEvent addCustomAcademicEvent({
+    required String name,
+    required DateTime startDate,
+    DateTime? endDate,
+    HolidayCategory category = HolidayCategory.school,
+  }) {
+    final event = AcademicCalendarEvent(
+      id: 'custom-${_nextEventId++}',
+      name: name.trim(),
+      startDate: startDate,
+      endDate: endDate,
+      category: category,
+    );
+    _updateActive(
+      (current) =>
+          current.copyWith(academicEvents: [...current.academicEvents, event]),
+    );
+    return event;
+  }
+
+  void removeCustomAcademicEvent(String eventId) {
+    _updateActive(
+      (current) => current.copyWith(
+        academicEvents: current.academicEvents
+            .where((event) => event.id != eventId)
+            .toList(),
+      ),
+    );
+  }
+
+  bool isDiscountingRecess(int year, int month) {
+    final months = _discountRecessMonthsByInstance[_activeInstanceId];
+    return months?.contains('$year-$month') ?? false;
+  }
 
   void toggleDiscountRecess(int year, int month) {
     final key = '$year-$month';
-    if (!_discountRecessMonths.add(key)) {
-      _discountRecessMonths.remove(key);
+    final months = _discountRecessMonthsByInstance.putIfAbsent(
+      _activeInstanceId,
+      () => <String>{},
+    );
+    if (!months.add(key)) {
+      months.remove(key);
     }
   }
 
@@ -65,42 +170,68 @@ class CalendarRepository {
         isCurrentMonth(year, month) && scope == MonthScope.remainingFromToday
         ? _today.day
         : 1;
+    final instance = activeInstance;
     return _calendarService.summarizeMonth(
       year: year,
       month: month,
       startDay: startDay,
-      region: _region,
-      network: _network,
-      excludedHolidayKeys: _excludedHolidayKeys,
+      region: region,
+      network: network,
+      excludedHolidayKeys: instance.excludedHolidayKeys,
       discountSchoolRecess: isDiscountingRecess(year, month),
+      isAcademicCalendarEnabled: instance.isAcademicCalendarEnabled,
+      customEvents: instance.academicEvents,
     );
   }
 
   int countWeekdayHolidaysInMonth(int year, int month) {
-    return _calendarService
-        .getMonthHolidays(
-          year: year,
-          month: month,
-          region: _region,
-          network: _network,
-        )
-        .where((h) => !h.isWeekend && !_excludedHolidayKeys.contains(h.isoKey))
-        .length;
+    final instance = activeInstance;
+    if (!instance.isAcademicCalendarEnabled) return 0;
+    final summary = _calendarService.summarizeMonth(
+      year: year,
+      month: month,
+      startDay: 1,
+      region: region,
+      network: network,
+      excludedHolidayKeys: instance.excludedHolidayKeys,
+      isAcademicCalendarEnabled: true,
+      customEvents: instance.academicEvents,
+    );
+    return summary.activeHolidayWeekdays;
   }
 
-  /// Verifica se uma data específica é feriado/ponte ativa na configuração atual.
+  /// Returns the active holiday or academic event on [date], if enabled.
   CalendarHoliday? activeHolidayOn(DateTime date) {
+    final instance = activeInstance;
+    if (!instance.isAcademicCalendarEnabled) return null;
     final normalized = DateTime(date.year, date.month, date.day);
+    final key = dateToIsoKey(normalized);
+    if (instance.excludedHolidayKeys.contains(key)) return null;
+
     final holidays = _calendarService.getMonthHolidays(
       year: normalized.year,
       month: normalized.month,
-      region: _region,
-      network: _network,
+      region: region,
+      network: network,
     );
-    final key = dateToIsoKey(normalized);
     for (final holiday in holidays) {
-      if (holiday.isoKey == key && !_excludedHolidayKeys.contains(key)) {
-        return holiday;
+      if (holiday.isoKey == key) return holiday;
+    }
+
+    final targetUtc = DateTime.utc(
+      normalized.year,
+      normalized.month,
+      normalized.day,
+    );
+    for (final event in instance.academicEvents) {
+      if (!event.isNonWorkingDay) continue;
+      if (!targetUtc.isBefore(event.startDate) &&
+          !targetUtc.isAfter(event.endDate)) {
+        return CalendarHoliday(
+          date: normalized,
+          name: event.name,
+          category: event.category,
+        );
       }
     }
     return null;
@@ -110,6 +241,7 @@ class CalendarRepository {
     DateTime start,
     DateTime end,
   ) {
+    if (!activeInstance.isAcademicCalendarEnabled) return const {};
     final result = <String, CalendarHoliday>{};
     var cursor = DateTime(start.year, start.month, start.day);
     final last = DateTime(end.year, end.month, end.day);

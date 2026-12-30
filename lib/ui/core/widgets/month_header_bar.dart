@@ -5,7 +5,7 @@ import '../formatters/brl_formatter.dart';
 import '../state/calendar_context_view_model.dart';
 import '../theme/ritmo_theme.dart';
 
-/// Barra superior compacta: seletor mensal e base regional/escolar.
+/// Compact top header bar for month navigation and calendar instance settings.
 class MonthHeaderBar extends StatelessWidget {
   const MonthHeaderBar({super.key, required this.calendarContext});
 
@@ -93,8 +93,9 @@ class MonthHeaderBar extends StatelessWidget {
                   child: Semantics(
                     button: true,
                     excludeSemantics: true,
-                    label:
-                        'Base escolar: ${calendarContext.region.label}, rede ${calendarContext.network.label}. Tocar para alterar.',
+                    label: calendarContext.isAcademicCalendarEnabled
+                        ? 'Instância ${calendarContext.activeInstance.name}, calendário acadêmico ativo: ${calendarContext.region.label}, rede ${calendarContext.network.label}. Tocar para alterar.'
+                        : 'Instância ${calendarContext.activeInstance.name}, calendário acadêmico desativado. Tocar para alterar.',
                     child: TextButton(
                       key: const Key('btn_open_region_dialog'),
                       onPressed: () => _showRegionSheet(context),
@@ -285,23 +286,88 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
   }
 }
 
-class _RegionNetworkSheet extends StatelessWidget {
+class _RegionNetworkSheet extends StatefulWidget {
   const _RegionNetworkSheet({required this.calendarContext});
 
   final CalendarContextViewModel calendarContext;
 
   @override
+  State<_RegionNetworkSheet> createState() => _RegionNetworkSheetState();
+}
+
+class _RegionNetworkSheetState extends State<_RegionNetworkSheet> {
+  final _newInstanceController = TextEditingController();
+  final _newEventController = TextEditingController();
+  bool _showNewInstanceForm = false;
+  bool _newInstanceAcademic = true;
+  bool _showNewEventForm = false;
+  late int _selectedEventDay;
+
+  @override
+  void initState() {
+    super.initState();
+    final vm = widget.calendarContext;
+    final lastDay = DateTime(vm.viewYear, vm.viewMonth + 1, 0).day;
+    _selectedEventDay = vm.isCurrentMonth
+        ? vm.today.day.clamp(1, lastDay)
+        : 1.clamp(1, lastDay);
+  }
+
+  @override
+  void dispose() {
+    _newInstanceController.dispose();
+    _newEventController.dispose();
+    super.dispose();
+  }
+
+  void _createInstance() {
+    final name = _newInstanceController.text.trim();
+    if (name.isEmpty) return;
+    widget.calendarContext.createInstance(
+      name: name,
+      isAcademicCalendarEnabled: _newInstanceAcademic,
+    );
+    setState(() {
+      _newInstanceController.clear();
+      _showNewInstanceForm = false;
+      _newInstanceAcademic = true;
+    });
+  }
+
+  void _addCustomEvent() {
+    final title = _newEventController.text.trim();
+    if (title.isEmpty) return;
+    final vm = widget.calendarContext;
+    final lastDay = DateTime(vm.viewYear, vm.viewMonth + 1, 0).day;
+    final day = _selectedEventDay.clamp(1, lastDay);
+    vm.addCustomAcademicEvent(
+      name: title,
+      startDate: DateTime(vm.viewYear, vm.viewMonth, day),
+    );
+    setState(() {
+      _newEventController.clear();
+      _showNewEventForm = false;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.ritmoPalette;
     final colors = Theme.of(context).colorScheme;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return SafeArea(
       child: SingleChildScrollView(
         child: ListenableBuilder(
-          listenable: calendarContext,
+          listenable: widget.calendarContext,
           builder: (context, _) {
+            final vm = widget.calendarContext;
+            final active = vm.activeInstance;
+            final lastDay = DateTime(vm.viewYear, vm.viewMonth + 1, 0).day;
+            final safeDay = _selectedEventDay.clamp(1, lastDay);
+
             return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + bottomInset),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -312,7 +378,7 @@ class _RegionNetworkSheet extends StatelessWidget {
                         child: Semantics(
                           header: true,
                           child: const Text(
-                            'Base de feriados escolares',
+                            'Instância e calendário',
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
@@ -329,117 +395,136 @@ class _RegionNetworkSheet extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Região do Brasil',
-                    style: TextStyle(fontSize: 12, color: palette.mutedText),
-                  ),
                   const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Instância ativa',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: palette.mutedText,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        key: const Key('btn_toggle_new_instance'),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => setState(
+                          () => _showNewInstanceForm = !_showNewInstanceForm,
+                        ),
+                        child: Text(
+                          _showNewInstanceForm
+                              ? 'Cancelar'
+                              : '+ Nova instância',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final region in BrazilRegion.values)
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minWidth: 148,
-                            maxWidth: 190,
-                          ),
-                          child: MergeSemantics(
-                            child: Semantics(
-                              button: true,
-                              selected: calendarContext.region == region,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: () => calendarContext.setRegion(region),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: calendarContext.region == region
-                                        ? palette.accentSoft
-                                        : palette.paper,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: calendarContext.region == region
-                                          ? colors.primary
-                                          : colors.outline,
-                                      width: calendarContext.region == region
-                                          ? 1.5
-                                          : 1,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        region.label,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        region.sampleCities,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: palette.mutedText,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                      for (final instance in vm.instances)
+                        ChoiceChip(
+                          key: Key('instance_chip_${instance.id}'),
+                          label: Text(instance.name),
+                          selected: instance.id == active.id,
+                          onSelected: (_) => vm.selectInstance(instance.id),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 18),
-                  Text(
-                    'Calendário escolar de referência',
-                    style: TextStyle(fontSize: 12, color: palette.mutedText),
-                  ),
+                  if (_showNewInstanceForm) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const Key('input_new_instance_name'),
+                      controller: _newInstanceController,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome da instância',
+                        hintText: 'Ex.: Faculdade, Freelance',
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: _newInstanceAcademic,
+                      onChanged: (value) =>
+                          setState(() => _newInstanceAcademic = value),
+                      title: const Text(
+                        'Iniciar com calendário acadêmico ativo',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton(
+                        key: const Key('btn_create_instance'),
+                        onPressed: _createInstance,
+                        child: const Text('Criar instância'),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      for (final network in SchoolNetwork.values)
-                        Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.only(
-                              right: network == SchoolNetwork.federal ? 8 : 0,
+                  Divider(color: palette.hairline),
+                  SwitchListTile(
+                    key: const Key('switch_academic_calendar_enabled'),
+                    contentPadding: EdgeInsets.zero,
+                    value: vm.isAcademicCalendarEnabled,
+                    onChanged: vm.setAcademicCalendarEnabled,
+                    title: const Text(
+                      'Usar calendário acadêmico',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Desconta feriados, pontes e eventos desta instância',
+                      style: TextStyle(fontSize: 12, color: palette.mutedText),
+                    ),
+                  ),
+                  if (vm.isAcademicCalendarEnabled) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Região do Brasil',
+                      style: TextStyle(fontSize: 12, color: palette.mutedText),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final region in BrazilRegion.values)
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 148,
+                              maxWidth: 190,
                             ),
                             child: MergeSemantics(
                               child: Semantics(
                                 button: true,
-                                selected: calendarContext.network == network,
+                                selected: vm.region == region,
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(12),
-                                  onTap: () =>
-                                      calendarContext.setNetwork(network),
+                                  onTap: () => vm.setRegion(region),
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
                                       vertical: 10,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: calendarContext.network == network
+                                      color: vm.region == region
                                           ? palette.accentSoft
                                           : palette.paper,
                                       borderRadius: BorderRadius.circular(12),
                                       border: Border.all(
-                                        color:
-                                            calendarContext.network == network
+                                        color: vm.region == region
                                             ? colors.primary
                                             : colors.outline,
-                                        width:
-                                            calendarContext.network == network
-                                            ? 1.5
-                                            : 1,
+                                        width: vm.region == region ? 1.5 : 1,
                                       ),
                                     ),
                                     child: Column(
@@ -447,7 +532,7 @@ class _RegionNetworkSheet extends StatelessWidget {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          network.label,
+                                          region.label,
                                           style: const TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w600,
@@ -455,7 +540,7 @@ class _RegionNetworkSheet extends StatelessWidget {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          network.description,
+                                          region.sampleCities,
                                           style: TextStyle(
                                             fontSize: 12,
                                             color: palette.mutedText,
@@ -468,14 +553,191 @@ class _RegionNetworkSheet extends StatelessWidget {
                               ),
                             ),
                           ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Calendário escolar de referência',
+                      style: TextStyle(fontSize: 12, color: palette.mutedText),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (final network in SchoolNetwork.values)
+                          Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                right: network == SchoolNetwork.federal ? 8 : 0,
+                              ),
+                              child: MergeSemantics(
+                                child: Semantics(
+                                  button: true,
+                                  selected: vm.network == network,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () => vm.setNetwork(network),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: vm.network == network
+                                            ? palette.accentSoft
+                                            : palette.paper,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: vm.network == network
+                                              ? colors.primary
+                                              : colors.outline,
+                                          width: vm.network == network
+                                              ? 1.5
+                                              : 1,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            network.label,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            network.description,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: palette.mutedText,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Eventos desta instância',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: palette.mutedText,
+                            ),
+                          ),
                         ),
+                        TextButton(
+                          key: const Key('btn_toggle_new_event'),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () => setState(
+                            () => _showNewEventForm = !_showNewEventForm,
+                          ),
+                          child: Text(
+                            _showNewEventForm
+                                ? 'Cancelar'
+                                : '+ Evento acadêmico',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_showNewEventForm) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: TextField(
+                              key: const Key('input_new_event_name'),
+                              controller: _newEventController,
+                              decoration: const InputDecoration(
+                                labelText: 'Nome do evento',
+                                hintText: 'Ex.: Conselho, recesso',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: DropdownButtonFormField<int>(
+                              isExpanded: true,
+                              initialValue: safeDay,
+                              decoration: InputDecoration(
+                                labelText:
+                                    'Dia (${BrlFormatter.monthShort[vm.viewMonth - 1]})',
+                              ),
+                              items: [
+                                for (var d = 1; d <= lastDay; d++)
+                                  DropdownMenuItem(value: d, child: Text('$d')),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setState(() => _selectedEventDay = value);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton(
+                          key: const Key('btn_save_custom_event'),
+                          onPressed: _addCustomEvent,
+                          child: const Text('Adicionar evento'),
+                        ),
+                      ),
                     ],
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Os feriados e pontes detectados variam mês a mês conforme a região.',
-                    style: TextStyle(fontSize: 12, color: palette.mutedText),
-                  ),
+                    if (active.academicEvents.isNotEmpty)
+                      for (final event in active.academicEvents)
+                        Container(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              top: BorderSide(color: palette.hairline),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${event.name} · ${BrlFormatter.shortDate(event.startDate)}',
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Remover ${event.name}',
+                                onPressed: () =>
+                                    vm.removeCustomAcademicEvent(event.id),
+                                icon: Icon(
+                                  Icons.close,
+                                  size: 18,
+                                  color: palette.mutedText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                  ] else ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Calendário acadêmico desativado para "${active.name}". Todos os dias de segunda a sexta entram como dias úteis.',
+                      style: TextStyle(fontSize: 12, color: palette.mutedText),
+                    ),
+                  ],
                 ],
               ),
             );
